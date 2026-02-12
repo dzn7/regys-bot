@@ -2,9 +2,6 @@
 node_modules/
 
 # Variáveis de ambiente
-.env
-.env.local
-.env.*.local
 
 # Auth local (se não usar Supabase)
 auth_info/
