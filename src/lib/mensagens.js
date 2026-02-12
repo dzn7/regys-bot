@@ -1,0 +1,351 @@
+/**
+ * Gerador de mensagens para o Bot WhatsApp
+ * Top Lanches
+ * 
+ * Todas as mensagens enviadas aos clientes, loja e entregadores
+ */
+
+// Configurações da loja
+const CONFIG_LOJA = {
+  nome: 'TOP LANCHES',
+  emoji: '🍔',
+  slogan: 'Um Novo Sabor!',
+  localizacao: {
+    rua: 'Av. Pres. Getulio Vargas, 02 - Centro, Porto - PI, 64145-000',
+    mapsLink: ''
+  }
+}
+
+/**
+ * Formata valor monetário
+ */
+export function formatarMoeda(valor) {
+  if (!valor && valor !== 0) return 'R$ 0,00'
+  return `R$ ${Number(valor).toFixed(2).replace('.', ',')}`
+}
+
+/**
+ * Formata telefone para exibição
+ * Converte 5586999999999 para (86) 99999-9999
+ */
+export function formatarTelefone(telefone) {
+  if (!telefone) return 'Não informado'
+  
+  // Remove caracteres não numéricos
+  const numeros = telefone.replace(/\D/g, '')
+  
+  // Remove o 55 do início se tiver
+  const semPais = numeros.startsWith('55') ? numeros.slice(2) : numeros
+  
+  // Formata como (XX) XXXXX-XXXX
+  if (semPais.length === 11) {
+    return `(${semPais.slice(0, 2)}) ${semPais.slice(2, 7)}-${semPais.slice(7)}`
+  } else if (semPais.length === 10) {
+    return `(${semPais.slice(0, 2)}) ${semPais.slice(2, 6)}-${semPais.slice(6)}`
+  }
+  
+  return telefone
+}
+
+/**
+ * Formata adicionais de um item do pedido
+ */
+function formatarAdicionais(item) {
+  const adicionais = item.item_adicionais || []
+  if (adicionais.length === 0) return ''
+  
+  return adicionais.map(a => {
+    const qtd = a.quantidade > 1 ? `${a.quantidade}x ` : ''
+    return `      + ${qtd}${a.nome || a.nome_adicional} (${formatarMoeda(a.preco)})`
+  }).join('\n')
+}
+
+function numeroSeguro(valor) {
+  const numero = Number(valor)
+  return Number.isFinite(numero) ? numero : 0
+}
+
+/**
+ * Gera bloco textual de cupom aplicado no pedido.
+ */
+function formatarResumoCupom(pedido) {
+  const codigoCupom = String(pedido.cupom_codigo || '').trim()
+  const descontoCupom = numeroSeguro(pedido.desconto_cupom)
+  const descontoFrete = numeroSeguro(pedido.desconto_frete)
+  const descontoTotal = descontoCupom + descontoFrete
+
+  if (!codigoCupom && descontoTotal <= 0) return ''
+
+  let resumo = `\n*🏷️ Cupom aplicado:* ${codigoCupom || 'Promocional'}`
+
+  if (descontoCupom > 0) {
+    resumo += `\n*💸 Desconto do cupom:* -${formatarMoeda(descontoCupom)}`
+  }
+
+  if (descontoFrete > 0) {
+    resumo += `\n*🚚 Desconto no frete:* -${formatarMoeda(descontoFrete)}`
+  }
+
+  if (descontoTotal > 0) {
+    resumo += `\n*✨ Economia total:* ${formatarMoeda(descontoTotal)}`
+  }
+
+  return resumo
+}
+
+/**
+ * Gera mensagem de pedido recebido (para a loja)
+ */
+export function gerarMensagemPedidoRecebido(pedido) {
+  const itens = pedido.itens_pedido || pedido.items || []
+  const listaItens = itens.map(item => {
+    const quantidade = item.quantidade || item.quantity || 1
+    const nome = item.nome_item || item.name || item.nome || 'Item'
+    const preco = item.subtotal || item.preco_total || (item.preco_unitario * quantidade) || 0
+    let linha = `   • ${quantidade}x ${nome} - ${formatarMoeda(preco)}`
+    const adicionaisTexto = formatarAdicionais(item)
+    if (adicionaisTexto) linha += '\n' + adicionaisTexto
+    if (item.observacoes) linha += `\n      📝 _${item.observacoes}_`
+    return linha
+  }).join('\n')
+
+  let tipoEntrega = '🏪 Retirada no balcão'
+  let infoEntrega = ''
+  
+  if (pedido.tipo_entrega === 'entrega') {
+    tipoEntrega = '🛵 Delivery'
+    infoEntrega = `\n\n*📍 Endereço:*\n${pedido.endereco || 'Não informado'}${pedido.bairro ? `\n*Bairro:* ${pedido.bairro}` : ''}${pedido.complemento ? `\n*Complemento:* ${pedido.complemento}` : ''}${pedido.referencia ? `\n*Referência:* ${pedido.referencia}` : ''}`
+  } else if (pedido.tipo_entrega === 'local' || pedido.mesa) {
+    tipoEntrega = pedido.mesa ? `🍽️ Mesa ${pedido.mesa}` : '🍽️ Consumo no local'
+  }
+
+  const formaPagamento = traduzirFormaPagamento(pedido.forma_pagamento || pedido.payment_method)
+
+  let infoTroco = ''
+  if (pedido.troco_para && pedido.troco_para > pedido.total) {
+    const troco = pedido.troco_para - pedido.total
+    infoTroco = `\n💵 *Troco para:* ${formatarMoeda(pedido.troco_para)} (${formatarMoeda(troco)})`
+  }
+
+  const infoCupom = formatarResumoCupom(pedido)
+
+  return `${CONFIG_LOJA.emoji} *NOVO PEDIDO - ${CONFIG_LOJA.nome}* ${CONFIG_LOJA.emoji}
+
+*Pedido #${pedido.numero_pedido || pedido.id?.slice(0, 8)}*
+
+*👤 Cliente:* ${pedido.nome_cliente || pedido.customer_name || 'Cliente'}
+${pedido.telefone ? `*📞 Telefone:* ${pedido.telefone}` : ''}
+
+*📋 Itens:*
+${listaItens}
+
+*💰 Subtotal:* ${formatarMoeda(pedido.subtotal || pedido.total)}
+${pedido.taxa_entrega ? `*🛵 Taxa de Entrega:* ${formatarMoeda(pedido.taxa_entrega)}` : ''}
+${infoCupom}
+*💰 TOTAL: ${formatarMoeda(pedido.total)}*
+
+*📦 Tipo:* ${tipoEntrega}
+*💳 Pagamento:* ${formaPagamento}${infoTroco}${infoEntrega}
+${pedido.observacoes ? `\n*📝 Observações:* ${pedido.observacoes}` : ''}
+
+⏱️ Tempo estimado: *20-30 minutos*`
+}
+
+/**
+ * Gera mensagem de confirmação para o cliente
+ */
+export function gerarMensagemCliente(pedido) {
+  const itens = pedido.itens_pedido || []
+  const listaItens = itens.map(item => {
+    const quantidade = item.quantidade || 1
+    const nome = item.nome_item || 'Item'
+    let linha = `   • ${quantidade}x ${nome}`
+    const adicionaisTexto = formatarAdicionais(item)
+    if (adicionaisTexto) linha += '\n' + adicionaisTexto
+    if (item.observacoes) linha += `\n      📝 _${item.observacoes}_`
+    return linha
+  }).join('\n')
+
+  let tipoEntrega = '🏪 Retirada no balcão'
+  let infoEntregaCliente = ''
+  
+  if (pedido.tipo_entrega === 'entrega') {
+    tipoEntrega = '🛵 Delivery'
+    const partes = []
+    if (pedido.endereco) partes.push(pedido.endereco)
+    if (pedido.bairro) partes.push(`Bairro: ${pedido.bairro}`)
+    if (pedido.complemento) partes.push(`Complemento: ${pedido.complemento}`)
+    if (pedido.referencia) partes.push(`Referência: ${pedido.referencia}`)
+    if (partes.length > 0) {
+      infoEntregaCliente = `\n\n📍 *Entregar em:*\n${partes.join('\n')}`
+    }
+  } else if (pedido.tipo_entrega === 'local' || pedido.mesa) {
+    tipoEntrega = pedido.mesa ? `🍽️ Mesa ${pedido.mesa}` : '🍽️ Consumo no local'
+  } else if (pedido.tipo_entrega === 'retirada') {
+    tipoEntrega = '🏪 Retirada no balcão'
+    infoEntregaCliente = `\n\n📍 *Local de retirada:*\n${CONFIG_LOJA.localizacao.rua}\n🗺️ ${CONFIG_LOJA.localizacao.mapsLink}`
+  }
+
+  const total = pedido.total ? formatarMoeda(pedido.total) : ''
+  const subtotal = pedido.subtotal ? formatarMoeda(pedido.subtotal) : ''
+  const taxaEntrega = pedido.taxa_entrega && Number(pedido.taxa_entrega) > 0 ? formatarMoeda(pedido.taxa_entrega) : ''
+  const infoCupom = formatarResumoCupom(pedido)
+
+  let blocoValores = ''
+  if (taxaEntrega && subtotal) {
+    blocoValores = `*💰 Subtotal:* ${subtotal}\n*🛵 Taxa de entrega:* ${taxaEntrega}\n*💰 TOTAL: ${total}*`
+  } else {
+    blocoValores = `*💰 Total: ${total}*`
+  }
+
+  return `${CONFIG_LOJA.emoji} *${CONFIG_LOJA.nome}* ${CONFIG_LOJA.emoji}
+
+✅ *Pedido Confirmado!*
+
+Olá, ${pedido.nome_cliente || 'Cliente'}! 👋
+
+Seu pedido foi recebido com sucesso!
+
+*📋 Itens:*
+${listaItens}
+
+${blocoValores}
+${infoCupom}
+*📦 Tipo:* ${tipoEntrega}${infoEntregaCliente}
+
+⏱️ *Tempo estimado: 20-30 minutos*
+
+Obrigado pela preferência! ❤️
+_${CONFIG_LOJA.nome} - ${CONFIG_LOJA.slogan}_`
+}
+
+/**
+ * Gera mensagem para o entregador (apenas quando for delivery)
+ */
+export function gerarMensagemEntregador(pedido) {
+  const itens = pedido.itens_pedido || pedido.items || []
+  const listaItens = itens.map(item => {
+    const quantidade = item.quantidade || item.quantity || 1
+    const nome = item.nome_item || item.name || item.nome || 'Item'
+    let linha = `   • ${quantidade}x ${nome}`
+    const adicionaisTexto = formatarAdicionais(item)
+    if (adicionaisTexto) linha += '\n' + adicionaisTexto
+    return linha
+  }).join('\n')
+
+  const formaPagamento = traduzirFormaPagamento(pedido.forma_pagamento || pedido.payment_method)
+  const telefoneFormatado = formatarTelefone(pedido.telefone)
+
+  let infoTroco = ''
+  if (pedido.troco_para && pedido.troco_para > pedido.total) {
+    const troco = pedido.troco_para - pedido.total
+    infoTroco = `\n💵 *Levar troco de:* ${formatarMoeda(troco)}`
+  }
+  const infoCupom = formatarResumoCupom(pedido)
+
+  // Monta o endereço completo
+  // O campo "referencia" contém o ponto de referência/endereço digitado pelo cliente
+  const enderecoCompleto = pedido.referencia || pedido.endereco || 'Não informado'
+
+  return `🛵 *NOVA ENTREGA - ${CONFIG_LOJA.nome}* 🛵
+
+*Pedido #${pedido.numero_pedido || pedido.id?.slice(0, 8)}*
+
+*👤 Cliente:* ${pedido.nome_cliente || pedido.customer_name || 'Cliente'}
+*📞 Telefone:* ${telefoneFormatado}
+
+*🏘️ Bairro:* ${pedido.bairro || 'Não informado'}
+*📍 Endereço/Referência:* ${enderecoCompleto}
+${pedido.complemento ? `*🏠 Complemento:* ${pedido.complemento}` : ''}
+
+*📋 Itens:*
+${listaItens}
+
+*💰 Total: ${formatarMoeda(pedido.total)}*
+${infoCupom}
+*💳 Pagamento:* ${formaPagamento}${infoTroco}
+${pedido.observacoes ? `\n*📝 Obs:* ${pedido.observacoes}` : ''}
+
+_Aguarde o pedido ficar pronto!_ ⏳`
+}
+
+/**
+ * Gera mensagem de atualização de status
+ */
+export function gerarMensagemStatusAtualizado(pedido, novoStatus) {
+  const statusEmojis = {
+    'pendente': '⏳',
+    'confirmado': '✅',
+    'preparando': '👨‍🍳',
+    'pronto': '🍽️',
+    'saiu_entrega': '🛵',
+    'entregue': '✅',
+    'finalizado': '🎉',
+    'cancelado': '❌'
+  }
+
+  const statusTextos = {
+    'pendente': 'Aguardando confirmação',
+    'confirmado': 'Pedido confirmado',
+    'preparando': 'Preparando pedido',
+    'pronto': 'Pedido pronto',
+    'saiu_entrega': 'Saiu para entrega',
+    'entregue': 'Pedido entregue',
+    'finalizado': 'Pedido finalizado',
+    'cancelado': 'Pedido cancelado'
+  }
+
+  const emoji = statusEmojis[novoStatus] || '📋'
+  const texto = statusTextos[novoStatus] || novoStatus
+
+  let mensagemExtra = ''
+  if (novoStatus === 'preparando') {
+    mensagemExtra = '\n\nEstamos preparando com carinho! 🍔'
+  } else if (novoStatus === 'pronto') {
+    if (pedido.tipo_entrega === 'retirada') {
+      mensagemExtra = `\n\nPedido pronto para retirada!\n\n📍 *Local:*\n${CONFIG_LOJA.localizacao.rua}\n🗺️ ${CONFIG_LOJA.localizacao.mapsLink}`
+    } else {
+      mensagemExtra = '\n\nPedido pronto para retirada/entrega!'
+    }
+  } else if (novoStatus === 'saiu_entrega') {
+    mensagemExtra = '\n\nEntregador a caminho! 🏍️'
+  } else if (novoStatus === 'entregue' || novoStatus === 'finalizado') {
+    mensagemExtra = '\n\nObrigado pela preferência! ❤️'
+  }
+
+  return `${CONFIG_LOJA.emoji} *${CONFIG_LOJA.nome}* ${CONFIG_LOJA.emoji}
+
+${emoji} *Atualização do Pedido #${pedido.numero_pedido || pedido.id?.slice(0, 8)}*
+
+*Status:* ${texto}${mensagemExtra}`
+}
+
+/**
+ * Traduz forma de pagamento
+ */
+function traduzirFormaPagamento(metodo) {
+  if (!metodo) return 'Não informado'
+  const metodoLower = metodo.toLowerCase()
+  const traducoes = {
+    'cash': '💵 Dinheiro',
+    'dinheiro': '💵 Dinheiro',
+    'pix': '📱 PIX',
+    'credit': '💳 Cartão de Crédito',
+    'credito': '💳 Cartão de Crédito',
+    'cartão': '💳 Cartão',
+    'cartao': '💳 Cartão',
+    'debit': '💳 Cartão de Débito',
+    'debito': '💳 Cartão de Débito',
+    'dividido': '💳 Pagamento Dividido'
+  }
+  return traducoes[metodoLower] || metodo
+}
+
+export default {
+  gerarMensagemPedidoRecebido,
+  gerarMensagemCliente,
+  gerarMensagemStatusAtualizado,
+  gerarMensagemEntregador,
+  formatarMoeda,
+  CONFIG_LOJA
+}
