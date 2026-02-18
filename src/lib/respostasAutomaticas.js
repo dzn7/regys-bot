@@ -2,7 +2,7 @@
  * Respostas Automáticas - Top Lanches WhatsApp Bot
  * 
  * Responde APENAS a palavras-chave específicas sobre produtos.
- * Horário de funcionamento: 18:00 às 23:00 (hambúrguer).
+ * Horário de funcionamento, PIX e timezone vêm do Supabase (configuracoes_loja).
  * Sempre inclui o link do site.
  */
 
@@ -10,11 +10,7 @@ import { supabase } from './supabase.js'
 
 const LINK_SITE = 'https://toplanches.com.br'
 
-// Horários em minutos desde meia-noite (UTC-3)
-const HORARIO_ABERTURA = 18 * 60    // 18:00
-const HORARIO_FECHAMENTO = 23 * 60  // 23:00
-
-// Cache de configurações
+// Cache de configurações (recarregado a cada 5 minutos)
 let configuracoesLoja = null
 let ultimaAtualizacaoConfig = null
 const INTERVALO_CACHE_CONFIG_MS = 5 * 60 * 1000
@@ -24,26 +20,65 @@ const ultimasRespostas = new Map()
 const INTERVALO_MINIMO_RESPOSTA_MS = 2 * 60 * 1000
 
 /**
- * Obtém horário atual em UTC-3 (Brasília/Piauí)
+ * Obtém horário atual usando a timezone configurada no Supabase (IANA)
+ * Fallback: America/Fortaleza (UTC-3)
  */
 function obterHorarioAtual() {
-  const agora = new Date()
-  const utcTime = agora.getTime() + (agora.getTimezoneOffset() * 60000)
-  const brasilTime = new Date(utcTime + (-3 * 60 * 60 * 1000))
+  const timezone = configuracoesLoja?.bot_timezone || 'America/Fortaleza'
 
-  return {
-    hora: brasilTime.getHours(),
-    minutos: brasilTime.getMinutes(),
-    totalMinutos: brasilTime.getHours() * 60 + brasilTime.getMinutes()
+  try {
+    const formatter = new Intl.DateTimeFormat('pt-BR', {
+      timeZone: timezone,
+      hour: 'numeric',
+      minute: 'numeric',
+      hour12: false
+    })
+
+    const partes = formatter.formatToParts(new Date())
+    const hora = parseInt(partes.find(p => p.type === 'hour')?.value || '0', 10)
+    const minutos = parseInt(partes.find(p => p.type === 'minute')?.value || '0', 10)
+
+    return {
+      hora,
+      minutos,
+      totalMinutos: hora * 60 + minutos
+    }
+  } catch (erro) {
+    // Fallback manual para UTC-3
+    const agora = new Date()
+    const utcTime = agora.getTime() + (agora.getTimezoneOffset() * 60000)
+    const brasilTime = new Date(utcTime + (-3 * 60 * 60 * 1000))
+
+    return {
+      hora: brasilTime.getHours(),
+      minutos: brasilTime.getMinutes(),
+      totalMinutos: brasilTime.getHours() * 60 + brasilTime.getMinutes()
+    }
   }
 }
 
 /**
- * Retorna se a loja está no horário de funcionamento (18:00-23:00)
+ * Retorna se a loja está no horário de funcionamento
+ * Lê horario_abertura e horario_fechamento do Supabase
  */
 function estaNoHorario() {
+  const aberturaStr = configuracoesLoja?.horario_abertura || '18:00'
+  const fechamentoStr = configuracoesLoja?.horario_fechamento || '23:00'
+
+  const [horaAb, minAb] = aberturaStr.split(':').map(Number)
+  const [horaFe, minFe] = fechamentoStr.split(':').map(Number)
+
+  const abertura = horaAb * 60 + (minAb || 0)
+  const fechamento = horaFe * 60 + (minFe || 0)
+
   const { totalMinutos } = obterHorarioAtual()
-  return totalMinutos >= HORARIO_ABERTURA && totalMinutos < HORARIO_FECHAMENTO
+
+  // Suporta horário que cruza meia-noite (ex: 18:00 às 02:00)
+  if (fechamento < abertura) {
+    return totalMinutos >= abertura || totalMinutos < fechamento
+  }
+
+  return totalMinutos >= abertura && totalMinutos < fechamento
 }
 
 /**
@@ -257,10 +292,15 @@ Os melhores hambúrgueres da região! 🔥`
 }
 
 /**
- * Gera resposta com dados do PIX
+ * Gera resposta com dados do PIX (lê do Supabase)
  */
 function gerarRespostaPix() {
   const saudacao = obterSaudacao()
+
+  const pixChave = configuracoesLoja?.pix_chave || '61.912.221/0001-93'
+  const pixTipo = configuracoesLoja?.pix_tipo_chave || 'CNPJ'
+  const pixNome = configuracoesLoja?.pix_nome || 'A DEFINIR'
+  const pixBanco = configuracoesLoja?.pix_banco || 'A DEFINIR'
 
   // Retorna array: primeira msg com info, segunda msg só com a chave para facilitar cópia
   return [
@@ -268,12 +308,12 @@ function gerarRespostaPix() {
 
 Segue nossa chave *PIX* para pagamento:
 
-*Chave (CNPJ):* 61.912.221/0001-93
-*Nome:* A DEFINIR
-*Banco:* A DEFINIR
+*Chave (${pixTipo}):* ${pixChave}
+*Nome:* ${pixNome}
+*Banco:* ${pixBanco}
 
 A chave está na próxima mensagem, é só copiar! 👇`,
-    `61.912.221/0001-93`
+    pixChave
   ]
 }
 
@@ -285,13 +325,15 @@ async function gerarRespostaHorario() {
   const lojaAberta = await verificarLojaAbertaSupabase()
 
   const statusAtual = lojaAberta ? '✅ *Estamos abertos agora!*' : '🔴 *Estamos fechados no momento*'
+  const horarioAbertura = configuracoesLoja?.horario_abertura || '18:00'
+  const horarioFechamento = configuracoesLoja?.horario_fechamento || '23:00'
 
   return `${saudacao}! ⏰
 
 ${statusAtual}
 
 *Nosso horário:*
-🍔 *Hambúrguer:* 18:00 às 23:00
+🍔 *Funcionamento:* ${horarioAbertura} às ${horarioFechamento}
 
 Confira o cardápio:
 ${LINK_SITE}`
@@ -367,6 +409,15 @@ ${LINK_SITE}`
  * Retorna null para qualquer outra mensagem (não responde).
  */
 export async function processarMensagemRecebida(mensagem, numeroRemetente) {
+  // Garante que as configurações estão carregadas
+  await carregarConfiguracoesLoja()
+
+  // Verifica se o bot está ativo (flag bot_ativo no Supabase)
+  const botAtivo = configuracoesLoja?.bot_ativo !== 'false'
+  if (!botAtivo) {
+    return null
+  }
+
   const intencao = detectarIntencao(mensagem)
 
   // Só responde se a mensagem tiver uma intenção reconhecida

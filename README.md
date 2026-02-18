@@ -11,6 +11,34 @@ Bot de notificações automáticas para pedidos via WhatsApp usando Baileys v7.
 - ✅ Sessão persistida no Supabase
 - ✅ API REST para monitoramento
 - ✅ Gerenciamento com PM2
+- ✅ App desktop de impressão em Electron (`impressao-electron/`)
+
+## App Desktop de Impressão
+
+O diretório `impressao-electron/` contém o app desktop de impressão do Top Lanches.
+
+### Recursos principais
+
+- Escuta `fila_impressao` em realtime (com polling de segurança).
+- Identifica impressoras instaladas.
+- Imprime automaticamente pedidos completos e eventos de `itens_novos`.
+- Permite impressão manual e reimpressão pela interface.
+- Build Windows via GitHub Actions.
+
+### Execução local
+
+```bash
+cd impressao-electron
+npm install
+npm run dev
+```
+
+### Empacotamento
+
+```bash
+cd impressao-electron
+npm run empacotar:win
+```
 
 ## Requisitos
 
