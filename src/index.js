@@ -164,7 +164,10 @@ async function enviarMensagem(telefone, mensagem) {
  */
 async function processarNovoPedido(pedido) {
   // 1. Envia confirmação para o CLIENTE (prioridade)
-  if (pedido.telefone) {
+  // Se o pedido foi criado pelo Electron, a mensagem já foi enviada diretamente no chat
+  if (pedido.origem === 'electron') {
+    logger.info(`[BOT] Pedido #${pedido.numero_pedido} criado pelo Electron — mensagem ao cliente já enviada, pulando`)
+  } else if (pedido.telefone) {
     const mensagemCliente = gerarMensagemCliente(pedido)
     const enviadoCliente = await enviarMensagem(pedido.telefone, mensagemCliente)
 
