@@ -8,7 +8,7 @@
 
 import { supabase } from './supabase.js'
 
-const LINK_SITE = 'https://toplanches.com.br'
+const LINK_SITE = 'https://toplanchesporto.vercel.app'
 
 // Cache de configurações (recarregado a cada 5 minutos)
 let configuracoesLoja = null
