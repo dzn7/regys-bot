@@ -212,23 +212,73 @@ async function processarNovoPedido(pedido) {
 }
 
 /**
- * Processa atualização de status do pedido
+ * Processa atualização de status do pedido — envia notificação ao cliente
+ * Chamado quando um pedido muda para "pronto" (pronto pra entrega/retirada)
  */
-async function processarAtualizacaoStatus(pedido, statusAnterior) {
-  const statusNotificar = ['confirmado', 'preparando', 'pronto', 'saiu_entrega', 'entregue']
-
-  if (!statusNotificar.includes(pedido.status)) {
+async function processarAtualizacaoStatus(pedido) {
+  if (!pedido.telefone) {
+    logger.warn(`[STATUS] Pedido #${pedido.numero_pedido} sem telefone, não é possível notificar cliente`)
     return
   }
 
-  // Envia atualização para a loja
-  const mensagem = gerarMensagemStatusAtualizado(pedido, pedido.status)
-  await enviarMensagem(NUMERO_LOJA, mensagem)
+  // Envia notificação ao cliente informando que o pedido está pronto
+  const mensagemCliente = gerarMensagemStatusAtualizado(pedido, pedido.status)
+  const enviado = await enviarMensagem(pedido.telefone, mensagemCliente)
 
-  // Se o pedido estiver pronto e for retirada, notifica o cliente
-  if (pedido.status === 'pronto' && pedido.telefone) {
-    const mensagemCliente = gerarMensagemStatusAtualizado(pedido, pedido.status)
-    await enviarMensagem(pedido.telefone, mensagemCliente)
+  if (enviado) {
+    logger.info(`[STATUS] ✅ Cliente notificado - Pedido #${pedido.numero_pedido} está ${pedido.status}`)
+  }
+}
+
+/**
+ * Verifica pedidos que mudaram para status "pronto" (pronto pra entrega)
+ * Usa polling no Supabase buscando pedidos com status 'pronto' recentes
+ * Deduplicação via Set para evitar enviar mensagem múltiplas vezes
+ */
+async function verificarPedidosProntos() {
+  if (lojaFechadaPeloAdmin) return
+
+  try {
+    // Busca pedidos com status 'pronto' atualizados nos últimos 5 minutos
+    const cincoMinAtras = new Date(Date.now() - 5 * 60 * 1000).toISOString()
+
+    const { data: pedidosProntos, error } = await supabase
+      .from('pedidos')
+      .select('id, numero_pedido, nome_cliente, telefone, tipo_entrega, status, updated_at')
+      .eq('status', 'pronto')
+      .gte('updated_at', cincoMinAtras)
+      .order('updated_at', { ascending: true })
+      .limit(20)
+
+    if (error) {
+      logger.error('[STATUS] Erro ao buscar pedidos prontos:', error.message)
+      return
+    }
+
+    if (!pedidosProntos || pedidosProntos.length === 0) return
+
+    for (const pedido of pedidosProntos) {
+      // Deduplicação: já notificou este pedido?
+      if (notificacoesProntoEnviadas.has(pedido.id)) continue
+
+      // Marca como notificado ANTES de enviar (evita duplicação por race condition)
+      notificacoesProntoEnviadas.add(pedido.id)
+
+      logger.info(`[STATUS] Pedido #${pedido.numero_pedido} está pronto — notificando cliente`)
+      await processarAtualizacaoStatus(pedido)
+
+      // Pequeno delay entre mensagens para evitar rate limit
+      await new Promise(resolve => setTimeout(resolve, 500))
+    }
+
+    // Limpa cache se exceder limite
+    if (notificacoesProntoEnviadas.size > MAX_NOTIFICACOES_CACHE) {
+      const idsArray = Array.from(notificacoesProntoEnviadas)
+      const idsParaRemover = idsArray.slice(0, idsArray.length - MAX_NOTIFICACOES_CACHE)
+      idsParaRemover.forEach(id => notificacoesProntoEnviadas.delete(id))
+    }
+  } catch (erro) {
+    logger.error('[STATUS] Erro ao verificar pedidos prontos:', erro.message)
   }
 }
 
@@ -245,6 +295,12 @@ const INTERVALO_VERIFICACAO_LOJA_MS = 30000 // 30 segundos
 // Controle de pedidos já processados para evitar duplicação
 const pedidosProcessados = new Set()
 const MAX_PEDIDOS_CACHE = 100 // Limita tamanho do cache
+
+// Controle de notificações de status "pronto" para evitar duplicação
+const notificacoesProntoEnviadas = new Set()
+const MAX_NOTIFICACOES_CACHE = 200
+let intervaloPollingStatus = null
+const INTERVALO_POLLING_STATUS_MS = 15000 // 15 segundos
 
 /**
  * Configura polling para buscar novos pedidos via Supabase
@@ -277,9 +333,28 @@ async function configurarPollingPedidos() {
     ultimoPedidoProcessado = new Date().toISOString()
   }
 
-  // Inicia polling
+  // Inicia polling de novos pedidos
   intervaloPolling = setInterval(verificarNovosPedidos, INTERVALO_POLLING_MS)
   logger.info('[BOT] ✅ Polling ativo - verificando pedidos a cada 10s')
+
+  // Carrega IDs de pedidos já prontos para NÃO notificar ao iniciar
+  const { data: pedidosJaProntos } = await supabase
+    .from('pedidos')
+    .select('id')
+    .eq('status', 'pronto')
+    .limit(50)
+
+  if (pedidosJaProntos) {
+    pedidosJaProntos.forEach(p => notificacoesProntoEnviadas.add(p.id))
+    logger.info(`[STATUS] ${pedidosJaProntos.length} pedido(s) já pronto(s) carregado(s) no cache (não serão re-notificados)`)
+  }
+
+  // Inicia polling de status "pronto" (notifica cliente)
+  if (intervaloPollingStatus) {
+    clearInterval(intervaloPollingStatus)
+  }
+  intervaloPollingStatus = setInterval(verificarPedidosProntos, INTERVALO_POLLING_STATUS_MS)
+  logger.info('[BOT] ✅ Polling de status ativo - verificando pedidos prontos a cada 15s')
 
   // Inicia verificação periódica do status da loja
   if (intervaloVerificacaoLoja) {
@@ -840,6 +915,7 @@ app.listen(PORTA, () => {
 process.on('SIGINT', () => {
   logger.info('[BOT] Encerrando...')
   if (intervaloPolling) clearInterval(intervaloPolling)
+  if (intervaloPollingStatus) clearInterval(intervaloPollingStatus)
   if (intervaloVerificacaoLoja) clearInterval(intervaloVerificacaoLoja)
   process.exit(0)
 })
@@ -847,6 +923,7 @@ process.on('SIGINT', () => {
 process.on('SIGTERM', () => {
   logger.info('[BOT] Encerrando (SIGTERM)...')
   if (intervaloPolling) clearInterval(intervaloPolling)
+  if (intervaloPollingStatus) clearInterval(intervaloPollingStatus)
   if (intervaloVerificacaoLoja) clearInterval(intervaloVerificacaoLoja)
   process.exit(0)
 })
