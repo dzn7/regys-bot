@@ -245,7 +245,7 @@ async function verificarPedidosProntos() {
     const { data: pedidosProntos, error } = await supabase
       .from('pedidos')
       .select('id, numero_pedido, nome_cliente, telefone, tipo_entrega, status, updated_at')
-      .eq('status', 'pronto')
+      .in('status', ['pronto', 'saiu_para_entrega'])
       .gte('updated_at', cincoMinAtras)
       .order('updated_at', { ascending: true })
       .limit(20)
@@ -337,11 +337,11 @@ async function configurarPollingPedidos() {
   intervaloPolling = setInterval(verificarNovosPedidos, INTERVALO_POLLING_MS)
   logger.info('[BOT] ✅ Polling ativo - verificando pedidos a cada 10s')
 
-  // Carrega IDs de pedidos já prontos para NÃO notificar ao iniciar
+  // Carrega IDs de pedidos já prontos/saiu_para_entrega para NÃO notificar ao iniciar
   const { data: pedidosJaProntos } = await supabase
     .from('pedidos')
     .select('id')
-    .eq('status', 'pronto')
+    .in('status', ['pronto', 'saiu_para_entrega'])
     .limit(50)
 
   if (pedidosJaProntos) {

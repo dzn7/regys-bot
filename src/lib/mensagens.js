@@ -279,6 +279,7 @@ export function gerarMensagemStatusAtualizado(pedido, novoStatus) {
     'preparando': '👨‍🍳',
     'pronto': '🍽️',
     'saiu_entrega': '🛵',
+    'saiu_para_entrega': '🛵',
     'entregue': '✅',
     'finalizado': '🎉',
     'cancelado': '❌'
@@ -290,6 +291,7 @@ export function gerarMensagemStatusAtualizado(pedido, novoStatus) {
     'preparando': 'Preparando pedido',
     'pronto': 'Pedido pronto',
     'saiu_entrega': 'Saiu para entrega',
+    'saiu_para_entrega': 'Saiu para entrega',
     'entregue': 'Pedido entregue',
     'finalizado': 'Pedido finalizado',
     'cancelado': 'Pedido cancelado'
@@ -307,7 +309,7 @@ export function gerarMensagemStatusAtualizado(pedido, novoStatus) {
     } else {
       mensagemExtra = '\n\nPedido pronto para retirada/entrega!'
     }
-  } else if (novoStatus === 'saiu_entrega') {
+  } else if (novoStatus === 'saiu_entrega' || novoStatus === 'saiu_para_entrega') {
     mensagemExtra = '\n\nEntregador a caminho! 🏍️'
   } else if (novoStatus === 'entregue' || novoStatus === 'finalizado') {
     mensagemExtra = '\n\nObrigado pela preferência! ❤️'
