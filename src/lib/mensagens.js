@@ -122,9 +122,13 @@ export function gerarMensagemPedidoRecebido(pedido) {
   const formaPagamento = traduzirFormaPagamento(pedido.forma_pagamento || pedido.payment_method)
 
   let infoTroco = ''
-  if (pedido.troco_para && pedido.troco_para > pedido.total) {
-    const troco = pedido.troco_para - pedido.total
-    infoTroco = `\n💵 *Troco para:* ${formatarMoeda(pedido.troco_para)} (${formatarMoeda(troco)})`
+  if (pedido.troco_para && Number(pedido.troco_para) > 0) {
+    if (Number(pedido.troco_para) > Number(pedido.total)) {
+      const troco = Number(pedido.troco_para) - Number(pedido.total)
+      infoTroco = `\n💵 *Troco para:* ${formatarMoeda(pedido.troco_para)} (troco: ${formatarMoeda(troco)})`
+    } else {
+      infoTroco = `\n💵 *Troco para:* ${formatarMoeda(pedido.troco_para)}`
+    }
   }
 
   const infoCupom = formatarResumoCupom(pedido)
@@ -190,6 +194,17 @@ export function gerarMensagemCliente(pedido) {
   const subtotal = pedido.subtotal ? formatarMoeda(pedido.subtotal) : ''
   const taxaEntrega = pedido.taxa_entrega && Number(pedido.taxa_entrega) > 0 ? formatarMoeda(pedido.taxa_entrega) : ''
   const infoCupom = formatarResumoCupom(pedido)
+  const formaPagamento = traduzirFormaPagamento(pedido.forma_pagamento)
+
+  let infoTrocoCliente = ''
+  if (pedido.troco_para && Number(pedido.troco_para) > 0) {
+    if (Number(pedido.troco_para) > Number(pedido.total)) {
+      const troco = Number(pedido.troco_para) - Number(pedido.total)
+      infoTrocoCliente = `\n*💵 Troco para:* ${formatarMoeda(pedido.troco_para)} (troco: ${formatarMoeda(troco)})`
+    } else {
+      infoTrocoCliente = `\n*💵 Troco para:* ${formatarMoeda(pedido.troco_para)}`
+    }
+  }
 
   let blocoValores = ''
   if (taxaEntrega && subtotal) {
@@ -211,6 +226,7 @@ ${listaItens}
 
 ${blocoValores}
 ${infoCupom}
+*💳 Pagamento:* ${formaPagamento}${infoTrocoCliente}
 *📦 Tipo:* ${tipoEntrega}${infoEntregaCliente}
 
 ⏱️ *Tempo estimado: 20-30 minutos*
@@ -237,9 +253,13 @@ export function gerarMensagemEntregador(pedido) {
   const telefoneFormatado = formatarTelefone(pedido.telefone)
 
   let infoTroco = ''
-  if (pedido.troco_para && pedido.troco_para > pedido.total) {
-    const troco = pedido.troco_para - pedido.total
-    infoTroco = `\n💵 *Levar troco de:* ${formatarMoeda(troco)}`
+  if (pedido.troco_para && Number(pedido.troco_para) > 0) {
+    if (Number(pedido.troco_para) > Number(pedido.total)) {
+      const troco = Number(pedido.troco_para) - Number(pedido.total)
+      infoTroco = `\n💵 *Levar troco de:* ${formatarMoeda(troco)} (para ${formatarMoeda(pedido.troco_para)})`
+    } else {
+      infoTroco = `\n💵 *Troco:* ${formatarMoeda(pedido.troco_para)}`
+    }
   }
   const infoCupom = formatarResumoCupom(pedido)
 
