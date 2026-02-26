@@ -285,7 +285,9 @@ async function verificarPedidosProntos() {
 // Controle de polling
 let ultimoPedidoProcessado = null
 let intervaloPolling = null
+let intervaloPollingPix = null
 const INTERVALO_POLLING_MS = 10000 // 10 segundos
+const INTERVALO_POLLING_PIX_MS = 12000 // 12 segundos
 
 // Controle de status da loja (sincronizado com admin)
 let lojaFechadaPeloAdmin = false
@@ -301,6 +303,62 @@ const notificacoesProntoEnviadas = new Set()
 const MAX_NOTIFICACOES_CACHE = 200
 let intervaloPollingStatus = null
 const INTERVALO_POLLING_STATUS_MS = 15000 // 15 segundos
+
+/**
+ * Verifica pedidos PIX online que tiveram pagamento confirmado
+ * Esses pedidos foram pulados no polling principal (status era 'aguardando_pagamento')
+ * Quando o pagamento é confirmado, o status muda para 'preparando' — aí envia a mensagem
+ */
+async function verificarPedidosPixConfirmados() {
+  if (lojaFechadaPeloAdmin) return
+
+  try {
+    const cincoMinAtras = new Date(Date.now() - 5 * 60 * 1000).toISOString()
+
+    const { data: pedidosPix, error } = await supabase
+      .from('pedidos')
+      .select(`
+        *,
+        itens_pedido (
+          id,
+          nome_item,
+          quantidade,
+          preco_unitario,
+          subtotal,
+          observacoes,
+          item_adicionais (
+            nome,
+            preco,
+            quantidade
+          )
+        )
+      `)
+      .eq('pagamento_online', true)
+      .not('status', 'in', '("aguardando_pagamento","cancelado")')
+      .gte('updated_at', cincoMinAtras)
+      .order('updated_at', { ascending: true })
+      .limit(10)
+
+    if (error) {
+      logger.error('[PIX] Erro ao verificar pedidos PIX confirmados:', error.message)
+      return
+    }
+
+    if (!pedidosPix || pedidosPix.length === 0) return
+
+    for (const pedido of pedidosPix) {
+      if (pedidosProcessados.has(pedido.id)) continue
+
+      logger.info(`[PIX] ✅ Pagamento confirmado - Pedido #${pedido.numero_pedido} (${pedido.nome_cliente}) — enviando notificações`)
+      await processarNovoPedido(pedido)
+      pedidosProcessados.add(pedido.id)
+
+      await new Promise(resolve => setTimeout(resolve, 500))
+    }
+  } catch (erro) {
+    logger.error('[PIX] Erro:', erro.message)
+  }
+}
 
 /**
  * Configura polling para buscar novos pedidos via Supabase
@@ -348,6 +406,13 @@ async function configurarPollingPedidos() {
     pedidosJaProntos.forEach(p => notificacoesProntoEnviadas.add(p.id))
     logger.info(`[STATUS] ${pedidosJaProntos.length} pedido(s) já pronto(s) carregado(s) no cache (não serão re-notificados)`)
   }
+
+  // Inicia polling de pagamentos PIX confirmados
+  if (intervaloPollingPix) {
+    clearInterval(intervaloPollingPix)
+  }
+  intervaloPollingPix = setInterval(verificarPedidosPixConfirmados, INTERVALO_POLLING_PIX_MS)
+  logger.info('[BOT] ✅ Polling PIX ativo - verificando pagamentos confirmados a cada 12s')
 
   // Inicia polling de status "pronto" (notifica cliente)
   if (intervaloPollingStatus) {
@@ -483,6 +548,14 @@ async function verificarNovosPedidos() {
         // Verifica se o pedido já foi processado (evita duplicação)
         if (pedidosProcessados.has(pedido.id)) {
           logger.info(`[POLLING] Pedido #${pedido.numero_pedido} já processado, ignorando`)
+          ultimoPedidoProcessado = pedido.created_at
+          continue
+        }
+
+        // PIX online: não envia mensagem enquanto aguarda pagamento
+        // A mensagem será enviada quando o pagamento for confirmado (verificarPedidosPixConfirmados)
+        if (pedido.pagamento_online && pedido.status === 'aguardando_pagamento') {
+          logger.info(`[POLLING] Pedido #${pedido.numero_pedido} aguardando pagamento PIX — mensagem será enviada após confirmação`)
           ultimoPedidoProcessado = pedido.created_at
           continue
         }
@@ -915,6 +988,7 @@ app.listen(PORTA, () => {
 process.on('SIGINT', () => {
   logger.info('[BOT] Encerrando...')
   if (intervaloPolling) clearInterval(intervaloPolling)
+  if (intervaloPollingPix) clearInterval(intervaloPollingPix)
   if (intervaloPollingStatus) clearInterval(intervaloPollingStatus)
   if (intervaloVerificacaoLoja) clearInterval(intervaloVerificacaoLoja)
   process.exit(0)
@@ -923,6 +997,7 @@ process.on('SIGINT', () => {
 process.on('SIGTERM', () => {
   logger.info('[BOT] Encerrando (SIGTERM)...')
   if (intervaloPolling) clearInterval(intervaloPolling)
+  if (intervaloPollingPix) clearInterval(intervaloPollingPix)
   if (intervaloPollingStatus) clearInterval(intervaloPollingStatus)
   if (intervaloVerificacaoLoja) clearInterval(intervaloVerificacaoLoja)
   process.exit(0)
