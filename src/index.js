@@ -319,6 +319,52 @@ async function verificarStatusLoja() {
 }
 
 /**
+ * Re-busca pedido com itens quando detecta array vazio (race condition)
+ * O frontend insere pedido e itens em operações separadas (~250-750ms de gap)
+ * Se o polling capturar o pedido antes dos itens, re-busca com retry
+ */
+async function rebuscarPedidoComItens(pedidoId, tentativas = 3, intervaloMs = 1000) {
+  for (let i = 0; i < tentativas; i++) {
+    await new Promise(resolve => setTimeout(resolve, intervaloMs))
+
+    const { data, error } = await supabase
+      .from('pedidos')
+      .select(`
+        *,
+        itens_pedido (
+          id,
+          nome_item,
+          quantidade,
+          preco_unitario,
+          subtotal,
+          observacoes,
+          item_adicionais (
+            nome,
+            preco,
+            quantidade
+          )
+        )
+      `)
+      .eq('id', pedidoId)
+      .single()
+
+    if (error) {
+      logger.warn(`[POLLING] Retry ${i + 1}/${tentativas} - Erro ao re-buscar pedido ${pedidoId}: ${error.message}`)
+      continue
+    }
+
+    if (data?.itens_pedido?.length > 0) {
+      logger.info(`[POLLING] ✅ Itens encontrados no retry ${i + 1}/${tentativas} para pedido #${data.numero_pedido} (${data.itens_pedido.length} itens)`)
+      return data
+    }
+
+    logger.info(`[POLLING] Retry ${i + 1}/${tentativas} - Pedido #${data?.numero_pedido} ainda sem itens, aguardando...`)
+  }
+
+  return null
+}
+
+/**
  * Verifica se há novos pedidos no Supabase
  */
 async function verificarNovosPedidos() {
@@ -366,8 +412,24 @@ async function verificarNovosPedidos() {
           continue
         }
 
-        logger.info(`[POLLING] Processando pedido #${pedido.numero_pedido} - ${pedido.nome_cliente}`)
-        await processarNovoPedido(pedido)
+        // Race condition: frontend insere pedido e itens separadamente (~250-750ms de gap)
+        // Se capturou o pedido antes dos itens, re-busca com retry
+        let pedidoParaProcessar = pedido
+        const itens = pedido.itens_pedido || []
+
+        if (itens.length === 0) {
+          logger.warn(`[POLLING] ⚠️ Pedido #${pedido.numero_pedido} sem itens — possível race condition, re-buscando...`)
+          const pedidoCompleto = await rebuscarPedidoComItens(pedido.id)
+
+          if (pedidoCompleto) {
+            pedidoParaProcessar = pedidoCompleto
+          } else {
+            logger.warn(`[POLLING] ⚠️ Pedido #${pedido.numero_pedido} continua sem itens após retries — enviando mesmo assim`)
+          }
+        }
+
+        logger.info(`[POLLING] Processando pedido #${pedidoParaProcessar.numero_pedido} - ${pedidoParaProcessar.nome_cliente} (${(pedidoParaProcessar.itens_pedido || []).length} itens)`)
+        await processarNovoPedido(pedidoParaProcessar)
 
         // Marca pedido como processado
         pedidosProcessados.add(pedido.id)
