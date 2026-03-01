@@ -96,7 +96,7 @@ function formatarResumoCupom(pedido) {
 /**
  * Gera mensagem de pedido recebido (para a loja)
  */
-export function gerarMensagemPedidoRecebido(pedido) {
+export function gerarMensagemPedidoRecebido(pedido, opcoes = {}) {
   const itens = pedido.itens_pedido || pedido.items || []
   const listaItens = itens.map(item => {
     const quantidade = item.quantidade || item.quantity || 1
@@ -152,13 +152,13 @@ ${infoCupom}
 *💳 Pagamento:* ${formaPagamento}${infoTroco}${infoEntrega}
 ${pedido.observacoes ? `\n*📝 Observações:* ${pedido.observacoes}` : ''}
 
-⏱️ Tempo estimado: *20-30 minutos*`
+⏱️ Tempo estimado: *${opcoes.tempoEntrega || '20-30'} minutos*`
 }
 
 /**
  * Gera mensagem de confirmação para o cliente
  */
-export function gerarMensagemCliente(pedido) {
+export function gerarMensagemCliente(pedido, opcoes = {}) {
   const itens = pedido.itens_pedido || []
   const listaItens = itens.map(item => {
     const quantidade = item.quantidade || 1
@@ -229,7 +229,7 @@ ${infoCupom}
 *💳 Pagamento:* ${formaPagamento}${infoTrocoCliente}
 *📦 Tipo:* ${tipoEntrega}${infoEntregaCliente}
 
-⏱️ *Tempo estimado: 20-30 minutos*
+⏱️ *Tempo estimado: ${opcoes.tempoEntrega || '20-30'} minutos*
 
 Obrigado pela preferência! ❤️
 _${CONFIG_LOJA.nome} - ${CONFIG_LOJA.slogan}_`

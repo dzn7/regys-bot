@@ -168,7 +168,7 @@ async function processarNovoPedido(pedido) {
   if (pedido.origem === 'electron') {
     logger.info(`[BOT] Pedido #${pedido.numero_pedido} criado pelo Electron — mensagem ao cliente já enviada, pulando`)
   } else if (pedido.telefone) {
-    const mensagemCliente = gerarMensagemCliente(pedido)
+    const mensagemCliente = gerarMensagemCliente(pedido, { tempoEntrega: tempoEntregaEstimado })
     const enviadoCliente = await enviarMensagem(pedido.telefone, mensagemCliente)
 
     if (enviadoCliente) {
@@ -177,7 +177,7 @@ async function processarNovoPedido(pedido) {
   }
 
   // 2. Envia notificação para a loja
-  const mensagemLoja = gerarMensagemPedidoRecebido(pedido)
+  const mensagemLoja = gerarMensagemPedidoRecebido(pedido, { tempoEntrega: tempoEntregaEstimado })
   const enviadoLoja = await enviarMensagem(NUMERO_LOJA, mensagemLoja)
 
   if (enviadoLoja) {
@@ -291,6 +291,7 @@ const INTERVALO_POLLING_PIX_MS = 12000 // 12 segundos
 
 // Controle de status da loja (sincronizado com admin)
 let lojaFechadaPeloAdmin = false
+let tempoEntregaEstimado = '20-30'
 let intervaloVerificacaoLoja = null
 const INTERVALO_VERIFICACAO_LOJA_MS = 30000 // 30 segundos
 
@@ -438,20 +439,28 @@ async function verificarStatusLoja() {
   try {
     const { data, error } = await supabase
       .from('configuracoes_loja')
-      .select('valor')
-      .eq('chave', 'loja_fechada')
-      .single()
+      .select('chave, valor')
+      .in('chave', ['loja_fechada', 'tempo_entrega_estimado'])
 
     if (error) {
       logger.error('[LOJA] Erro ao verificar status:', error.message)
       return
     }
 
-    const novoStatus = data?.valor === 'true'
-
-    if (novoStatus !== lojaFechadaPeloAdmin) {
-      lojaFechadaPeloAdmin = novoStatus
-      logger.info(`[LOJA] Status alterado: ${lojaFechadaPeloAdmin ? '🔴 FECHADA' : '🟢 ABERTA'}`)
+    for (const item of (data || [])) {
+      if (item.chave === 'loja_fechada') {
+        const novoStatus = item.valor === 'true'
+        if (novoStatus !== lojaFechadaPeloAdmin) {
+          lojaFechadaPeloAdmin = novoStatus
+          logger.info(`[LOJA] Status alterado: ${lojaFechadaPeloAdmin ? '🔴 FECHADA' : '🟢 ABERTA'}`)
+        }
+      }
+      if (item.chave === 'tempo_entrega_estimado' && item.valor) {
+        if (item.valor !== tempoEntregaEstimado) {
+          tempoEntregaEstimado = item.valor
+          logger.info(`[LOJA] Tempo de entrega atualizado: ${tempoEntregaEstimado} minutos`)
+        }
+      }
     }
   } catch (erro) {
     logger.error('[LOJA] Erro ao verificar status:', erro.message)
