@@ -1,7 +1,7 @@
 /**
  * Auth State customizado para Baileys v7 com Supabase
  * Armazena credenciais e estado de autenticação no banco de dados
- * Top Lanches
+ * Bar do Regys
  * 
  * Versão otimizada com:
  * - Cache local para reduzir chamadas ao banco
@@ -13,7 +13,7 @@
 import { initAuthCreds, BufferJSON } from '@whiskeysockets/baileys'
 import { supabase } from './supabase.js'
 
-const SESSION_ID = process.env.SESSION_ID || 'top-lanches'
+const SESSION_ID = process.env.SESSION_ID || 'bar-do-regys'
 
 // Cache local para reduzir chamadas ao banco
 const cacheLocal = new Map()

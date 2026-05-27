@@ -1,12 +1,11 @@
 /**
- * Cliente Supabase para o Bot WhatsApp
- * Top Lanches
+ * Cliente Supabase para o Bot WhatsApp do Bar do Regys
  */
 
 import { createClient } from '@supabase/supabase-js'
 
 const supabaseUrl = process.env.SUPABASE_URL
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_KEY
+const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SERVICE_KEY
 const supabaseAnonKey = process.env.SUPABASE_ANON_KEY
 
 if (!supabaseUrl) {
@@ -18,10 +17,9 @@ if (!supabaseServiceKey && !supabaseAnonKey) {
   console.error('Configure SUPABASE_SERVICE_KEY ou SUPABASE_ANON_KEY')
 }
 
-// Usa service key para operações do banco, anon key para realtime
-const chaveParaUsar = supabaseAnonKey || supabaseServiceKey
+const chaveParaUsar = supabaseServiceKey || supabaseAnonKey
 
-console.log('[SUPABASE] Usando chave:', supabaseAnonKey ? 'ANON_KEY' : 'SERVICE_KEY')
+console.log('[SUPABASE] Usando chave:', supabaseServiceKey ? 'SERVICE_KEY' : 'ANON_KEY')
 
 export const supabase = createClient(supabaseUrl || '', chaveParaUsar || '', {
   auth: {

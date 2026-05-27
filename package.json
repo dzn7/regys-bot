@@ -1,7 +1,7 @@
 {
-  "name": "top-lanches-whatsapp-bot",
+  "name": "bar-do-regys-whatsapp-bot",
   "version": "1.0.0",
-  "description": "Bot WhatsApp para notificações de pedidos - Top Lanches",
+  "description": "Bot WhatsApp para notificações de pedidos - Bar do Regys",
   "main": "src/index.js",
   "type": "module",
   "scripts": {
@@ -12,9 +12,9 @@
     "whatsapp",
     "bot",
     "baileys",
-    "top-lanches"
+    "bar-do-regys"
   ],
-  "author": "Top Lanches",
+  "author": "Bar do Regys",
   "license": "MIT",
   "dependencies": {
     "@supabase/supabase-js": "^2.49.1",

@@ -1,17 +1,16 @@
 /**
- * Gerador de mensagens para o Bot WhatsApp
- * Top Lanches
+ * Gerador de mensagens para o Bot WhatsApp do Bar do Regys
  * 
  * Todas as mensagens enviadas aos clientes, loja e entregadores
  */
 
 // Configurações da loja
 const CONFIG_LOJA = {
-  nome: 'TOP LANCHES',
-  emoji: '🍔',
-  slogan: 'Um Novo Sabor!',
+  nome: 'BAR DO REGYS',
+  emoji: '🍖',
+  slogan: 'Churrasco, pizzas e bebidas',
   localizacao: {
-    rua: 'Av. Pres. Getulio Vargas, 02 - Centro, Porto - PI, 64145-000',
+    rua: 'Av. Pedro Freitas, Centro, Matias Olímpio - PI',
     mapsLink: ''
   }
 }
@@ -60,6 +59,57 @@ function formatarAdicionais(item) {
   }).join('\n')
 }
 
+function opcoesDoItem(item) {
+  if (Array.isArray(item.opcoes_snapshot)) return item.opcoes_snapshot
+  if (Array.isArray(item.options_snapshot)) return item.options_snapshot
+  if (Array.isArray(item.opcoes)) return item.opcoes
+  return []
+}
+
+function formatarOpcoesItem(item) {
+  const opcoes = opcoesDoItem(item)
+    .map((opcao) => ({
+      grupo: String(opcao.grupo_nome || opcao.group_name || 'Opção').trim(),
+      nome: String(opcao.opcao_nome || opcao.option_name || opcao.nome || '').trim(),
+      preco: numeroSeguro(opcao.preco ?? opcao.price),
+    }))
+    .filter((opcao) => opcao.nome)
+
+  if (opcoes.length === 0) return ''
+
+  const porGrupo = new Map()
+  for (const opcao of opcoes) {
+    const grupo = opcao.grupo || 'Opção'
+    const lista = porGrupo.get(grupo) || []
+    lista.push(opcao)
+    porGrupo.set(grupo, lista)
+  }
+
+  return [...porGrupo.entries()]
+    .map(([grupo, lista]) => {
+      const nomes = lista.map((opcao) => opcao.nome).join(' + ')
+      const rotulo = grupo.toLowerCase().includes('sabor') ? 'Sabores' : grupo
+      return `      • ${rotulo}: ${nomes}`
+    })
+    .join('\n')
+}
+
+function formatarLinhaItemPedido(item, { mostrarValor = true } = {}) {
+  const quantidade = item.quantidade || item.quantity || 1
+  const nome = item.nome_item || item.name || item.nome || 'Item'
+  const preco = item.subtotal || item.preco_total || (item.preco_unitario * quantidade) || 0
+  let linha = `   • ${quantidade}x ${nome}${mostrarValor ? ` - ${formatarMoeda(preco)}` : ''}`
+
+  const opcoesTexto = formatarOpcoesItem(item)
+  const adicionaisTexto = formatarAdicionais(item)
+
+  if (opcoesTexto) linha += `\n${opcoesTexto}`
+  if (adicionaisTexto) linha += `\n${adicionaisTexto}`
+  if (item.observacoes) linha += `\n      📝 _${item.observacoes}_`
+
+  return linha
+}
+
 function numeroSeguro(valor) {
   const numero = Number(valor)
   return Number.isFinite(numero) ? numero : 0
@@ -98,16 +148,7 @@ function formatarResumoCupom(pedido) {
  */
 export function gerarMensagemPedidoRecebido(pedido, opcoes = {}) {
   const itens = pedido.itens_pedido || pedido.items || []
-  const listaItens = itens.map(item => {
-    const quantidade = item.quantidade || item.quantity || 1
-    const nome = item.nome_item || item.name || item.nome || 'Item'
-    const preco = item.subtotal || item.preco_total || (item.preco_unitario * quantidade) || 0
-    let linha = `   • ${quantidade}x ${nome} - ${formatarMoeda(preco)}`
-    const adicionaisTexto = formatarAdicionais(item)
-    if (adicionaisTexto) linha += '\n' + adicionaisTexto
-    if (item.observacoes) linha += `\n      📝 _${item.observacoes}_`
-    return linha
-  }).join('\n')
+  const listaItens = itens.map(item => formatarLinhaItemPedido(item)).join('\n')
 
   let tipoEntrega = '🏪 Retirada no balcão'
   let infoEntrega = ''
@@ -160,15 +201,7 @@ ${pedido.observacoes ? `\n*📝 Observações:* ${pedido.observacoes}` : ''}
  */
 export function gerarMensagemCliente(pedido, opcoes = {}) {
   const itens = pedido.itens_pedido || []
-  const listaItens = itens.map(item => {
-    const quantidade = item.quantidade || 1
-    const nome = item.nome_item || 'Item'
-    let linha = `   • ${quantidade}x ${nome}`
-    const adicionaisTexto = formatarAdicionais(item)
-    if (adicionaisTexto) linha += '\n' + adicionaisTexto
-    if (item.observacoes) linha += `\n      📝 _${item.observacoes}_`
-    return linha
-  }).join('\n')
+  const listaItens = itens.map(item => formatarLinhaItemPedido(item, { mostrarValor: false })).join('\n')
 
   let tipoEntrega = '🏪 Retirada no balcão'
   let infoEntregaCliente = ''
@@ -231,7 +264,7 @@ ${infoCupom}
 
 ⏱️ *Tempo estimado: ${opcoes.tempoEntrega || '20-30'} minutos*
 
-Obrigado pela preferência! ❤️
+Obrigado pela preferência!
 _${CONFIG_LOJA.nome} - ${CONFIG_LOJA.slogan}_`
 }
 
@@ -240,14 +273,7 @@ _${CONFIG_LOJA.nome} - ${CONFIG_LOJA.slogan}_`
  */
 export function gerarMensagemEntregador(pedido) {
   const itens = pedido.itens_pedido || pedido.items || []
-  const listaItens = itens.map(item => {
-    const quantidade = item.quantidade || item.quantity || 1
-    const nome = item.nome_item || item.name || item.nome || 'Item'
-    let linha = `   • ${quantidade}x ${nome}`
-    const adicionaisTexto = formatarAdicionais(item)
-    if (adicionaisTexto) linha += '\n' + adicionaisTexto
-    return linha
-  }).join('\n')
+  const listaItens = itens.map(item => formatarLinhaItemPedido(item, { mostrarValor: false })).join('\n')
 
   const formaPagamento = traduzirFormaPagamento(pedido.forma_pagamento || pedido.payment_method)
   const telefoneFormatado = formatarTelefone(pedido.telefone)
@@ -322,7 +348,7 @@ export function gerarMensagemStatusAtualizado(pedido, novoStatus) {
 
   let mensagemExtra = ''
   if (novoStatus === 'preparando') {
-    mensagemExtra = '\n\nEstamos preparando com carinho! 🍔'
+    mensagemExtra = '\n\nEstamos preparando seu pedido.'
   } else if (novoStatus === 'pronto') {
     if (pedido.tipo_entrega === 'retirada') {
       mensagemExtra = `\n\nPedido pronto para retirada!\n\n📍 *Local:*\n${CONFIG_LOJA.localizacao.rua}\n🗺️ ${CONFIG_LOJA.localizacao.mapsLink}`
@@ -332,7 +358,7 @@ export function gerarMensagemStatusAtualizado(pedido, novoStatus) {
   } else if (novoStatus === 'saiu_entrega' || novoStatus === 'saiu_para_entrega') {
     mensagemExtra = '\n\nEntregador a caminho! 🏍️'
   } else if (novoStatus === 'entregue' || novoStatus === 'finalizado') {
-    mensagemExtra = '\n\nObrigado pela preferência! ❤️'
+    mensagemExtra = '\n\nObrigado pela preferência!'
   }
 
   return `${CONFIG_LOJA.emoji} *${CONFIG_LOJA.nome}* ${CONFIG_LOJA.emoji}

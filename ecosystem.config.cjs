@@ -1,5 +1,5 @@
 /**
- * Configuração PM2 para Top Lanches WhatsApp Bot
+ * Configuração PM2 para Bar do Regys WhatsApp Bot
  * 
  * PM2 é um gerenciador de processos Node.js que:
  * - Mantém o bot rodando 24/7
@@ -9,9 +9,9 @@
  * 
  * Comandos úteis:
  *   pm2 start ecosystem.config.cjs     - Inicia o bot
- *   pm2 stop top-lanches-bot           - Para o bot
- *   pm2 restart top-lanches-bot        - Reinicia o bot
- *   pm2 logs top-lanches-bot           - Ver logs em tempo real
+ *   pm2 stop bar-do-regys-bot          - Para o bot
+ *   pm2 restart bar-do-regys-bot       - Reinicia o bot
+ *   pm2 logs bar-do-regys-bot          - Ver logs em tempo real
  *   pm2 monit                          - Dashboard de monitoramento
  *   pm2 save                           - Salva lista de processos
  *   pm2 startup                        - Configura início automático no boot
@@ -20,13 +20,13 @@
 module.exports = {
   apps: [
     {
-      name: 'top-lanches-bot',
+      name: 'bar-do-regys-bot',
       script: 'src/index.js',
       
       // Variáveis de ambiente
       env: {
         NODE_ENV: 'production',
-        PORT: 3000
+        PORT: 3014
       },
       
       // Configurações de reinício
@@ -51,7 +51,7 @@ module.exports = {
       
       // Graceful shutdown
       kill_timeout: 5000,
-      wait_ready: true,
+      wait_ready: false,
       listen_timeout: 10000
     }
   ]

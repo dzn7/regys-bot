@@ -1,5 +1,5 @@
 /**
- * Bot WhatsApp - Top Lanches
+ * Bot WhatsApp - Bar do Regys
  * Notificações automáticas de pedidos usando Baileys v7
  * Envia notificação para cliente e entregador (quando delivery)
  * Verifica entregadores cadastrados no Supabase
@@ -31,9 +31,53 @@ import {
 import { processarMensagemRecebida } from './lib/respostasAutomaticas.js'
 
 // Configurações
-const PORTA = process.env.PORT || 3000
+const PORTA = process.env.PORT || 3014
 const USAR_SUPABASE_AUTH = process.env.USE_SUPABASE_AUTH === 'true'
 const NUMERO_LOJA = process.env.NUMERO_LOJA || ''
+const NOME_BOT = 'Bar do Regys WhatsApp Bot'
+const COLUNAS_PEDIDO_COM_ITENS = `
+  id,
+  numero_pedido,
+  nome_cliente,
+  telefone,
+  tipo_entrega,
+  endereco_entrega,
+  endereco,
+  bairro,
+  complemento,
+  referencia,
+  taxa_entrega,
+  forma_pagamento,
+  troco_para,
+  subtotal,
+  total,
+  status,
+  observacoes,
+  mesa,
+  comanda,
+  cupom_codigo,
+  desconto_cupom,
+  desconto_frete,
+  pagamento_online,
+  pagamento_online_status,
+  origem,
+  created_at,
+  updated_at,
+  itens_pedido (
+    id,
+    nome_item,
+    quantidade,
+    preco_unitario,
+    subtotal,
+    observacoes,
+    opcoes_snapshot,
+    item_adicionais (
+      nome,
+      preco,
+      quantidade
+    )
+  )
+`
 
 // Logger otimizado para produção
 const logger = pino({
@@ -318,22 +362,7 @@ async function verificarPedidosPixConfirmados() {
 
     const { data: pedidosPix, error } = await supabase
       .from('pedidos')
-      .select(`
-        *,
-        itens_pedido (
-          id,
-          nome_item,
-          quantidade,
-          preco_unitario,
-          subtotal,
-          observacoes,
-          item_adicionais (
-            nome,
-            preco,
-            quantidade
-          )
-        )
-      `)
+      .select(COLUNAS_PEDIDO_COM_ITENS)
       .eq('pagamento_online', true)
       .eq('pagamento_online_status', 'pago')
       .in('status', ['confirmado', 'preparando'])
@@ -479,22 +508,7 @@ async function rebuscarPedidoComItens(pedidoId, tentativas = 3, intervaloMs = 10
 
     const { data, error } = await supabase
       .from('pedidos')
-      .select(`
-        *,
-        itens_pedido (
-          id,
-          nome_item,
-          quantidade,
-          preco_unitario,
-          subtotal,
-          observacoes,
-          item_adicionais (
-            nome,
-            preco,
-            quantidade
-          )
-        )
-      `)
+      .select(COLUNAS_PEDIDO_COM_ITENS)
       .eq('id', pedidoId)
       .single()
 
@@ -526,22 +540,7 @@ async function verificarNovosPedidos() {
   try {
     const { data: novosPedidos, error } = await supabase
       .from('pedidos')
-      .select(`
-        *,
-        itens_pedido (
-          id,
-          nome_item,
-          quantidade,
-          preco_unitario,
-          subtotal,
-          observacoes,
-          item_adicionais (
-            nome,
-            preco,
-            quantidade
-          )
-        )
-      `)
+      .select(COLUNAS_PEDIDO_COM_ITENS)
       .gt('created_at', ultimoPedidoProcessado)
       .order('created_at', { ascending: true })
       .limit(10)
@@ -763,7 +762,7 @@ async function iniciarConexaoWhatsApp() {
       const user = sock.user
       if (user) {
         numeroConectado = user.id.split(':')[0]
-        nomePerfil = user.name || 'Top Lanches Bot'
+        nomePerfil = user.name || NOME_BOT
       }
 
       logger.info(`[BOT] ✅ Conectado como ${nomePerfil} (${numeroConectado})`)
@@ -848,7 +847,7 @@ app.use(express.json())
 app.get('/', (req, res) => {
   res.json({
     status: 'online',
-    bot: 'Top Lanches WhatsApp Bot',
+    bot: NOME_BOT,
     versao: '1.0.0'
   })
 })

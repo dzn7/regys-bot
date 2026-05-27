@@ -1,5 +1,5 @@
 /**
- * Respostas Automáticas - Top Lanches WhatsApp Bot
+ * Respostas Automáticas - Bar do Regys WhatsApp Bot
  * 
  * Responde APENAS a palavras-chave específicas sobre produtos.
  * Horário de funcionamento, PIX e timezone vêm do Supabase (configuracoes_loja).
@@ -7,8 +7,10 @@
  */
 
 import { supabase } from './supabase.js'
+import { responderConsultaCardapio } from './cardapio.js'
 
-const LINK_SITE = 'https://toplanchesporto.com.br'
+const LINK_SITE = process.env.URL_SITE || 'https://bardoregys.vercel.app'
+const NOME_LOJA = 'Bar do Regys'
 
 // Cache de configurações (recarregado a cada 5 minutos)
 let configuracoesLoja = null
@@ -167,7 +169,7 @@ function normalizarTexto(texto) {
 
 /**
  * Detecta intenção da mensagem.
- * Retorna 'saudacao', 'hamburguer', 'pix', 'horario', 'pedido', 'entrega' ou null.
+ * Retorna intenção operacional do atendimento.
  */
 function detectarIntencao(mensagem) {
   const texto = normalizarTexto(mensagem)
@@ -208,11 +210,14 @@ function detectarIntencao(mensagem) {
     'vocês entregam', 'voces entregam', 'faz entrega'
   ]
 
-  const termosHamburguer = [
-    'hamburguer', 'hamburger', 'hamburgue', 'burger',
-    'lanche', 'lanches', 'xburguer', 'x burguer',
-    'tem hamburguer', 'tem lanche', 'quero lanche',
-    'vende hamburguer', 'quero hamburguer', 'cardapio'
+  const termosCardapio = [
+    'cardapio', 'menu', 'produto', 'produtos',
+    'refeicao', 'refeicoes', 'churrasco', 'carne de sol', 'picanha',
+    'tira gosto', 'tiragosto', 'petisco', 'petiscos', 'porcao', 'porcoes',
+    'espeto', 'espetinho', 'espetinhos',
+    'pizza', 'pizzas', 'pizza doce', 'pizzas doces',
+    'bebida', 'bebidas', 'cerveja', 'cervejas', 'drink', 'drinks',
+    'suco', 'sucos', 'sobremesa', 'sobremesas'
   ]
 
   if (termosPix.some(t => texto.includes(t))) {
@@ -231,8 +236,12 @@ function detectarIntencao(mensagem) {
     return 'entrega'
   }
 
-  if (termosHamburguer.some(t => texto.includes(t))) {
-    return 'hamburguer'
+  if (/^(tem|vende|vendem|quanto|preco|valor|quero|queria|manda|me ve|me vê)\b/.test(texto)) {
+    return 'consulta_cardapio'
+  }
+
+  if (termosCardapio.some(t => texto.includes(t))) {
+    return 'consulta_cardapio'
   }
 
   // Saudação por último (palavras mais genéricas)
@@ -273,7 +282,7 @@ async function gerarRespostaSaudacao() {
   if (!lojaAberta) {
     return `${saudacao}! 👋
 
-Obrigado por entrar em contato com *Top Lanches* 🍔
+Obrigado por entrar em contato com *${NOME_LOJA}*.
 
 No momento estamos *fechados*, mas você pode conferir nosso cardápio completo:
 ${LINK_SITE}
@@ -283,12 +292,12 @@ Voltamos em breve! 😉`
 
   return `${saudacao}! 👋
 
-Obrigado por entrar em contato com *Top Lanches* 🍔
+Obrigado por entrar em contato com *${NOME_LOJA}*.
 
 Estamos abertos! Confira nosso cardápio e faça seu pedido:
 ${LINK_SITE}
 
-Os melhores hambúrgueres da região! 🔥`
+Temos refeições, tira gosto, espetinhos, pizzas, bebidas e drinks.`
 }
 
 /**
@@ -333,7 +342,7 @@ async function gerarRespostaHorario() {
 ${statusAtual}
 
 *Nosso horário:*
-🍔 *Funcionamento:* ${horarioAbertura} às ${horarioFechamento}
+🍖 *Funcionamento:* ${horarioAbertura} às ${horarioFechamento}
 
 Confira o cardápio:
 ${LINK_SITE}`
@@ -360,7 +369,7 @@ ${LINK_SITE}
 Para fazer seu pedido é muito simples! Acesse nosso site:
 ${LINK_SITE}
 
-Lá você encontra todo o cardápio, escolhe os itens, e finaliza o pedido! 🍔
+Lá você encontra todo o cardápio, escolhe os itens e finaliza o pedido.
 
 Aceitamos *PIX, cartão e dinheiro*! 💰`
 }
@@ -378,27 +387,27 @@ Sim, fazemos *delivery*! A taxa de entrega varia conforme o bairro.
 Acesse nosso site para ver os bairros atendidos e fazer seu pedido:
 ${LINK_SITE}
 
-Também temos *retirada no balcão* e *consumo no local*! 🍔`
+Também temos *retirada no balcão* e *consumo no local*.`
 }
 
 /**
- * Gera resposta sobre hambúrguer (curta e direta)
+ * Gera resposta sobre cardápio (curta e direta)
  */
-function gerarRespostaHamburguer(aberto) {
+function gerarRespostaCardapio(aberto) {
   const saudacao = obterSaudacao()
 
   if (aberto) {
-    return `${saudacao}! 🍔
+    return `${saudacao}!
 
-Temos *hambúrguer* sim! Estamos abertos 🔥
+Estamos abertos. Nosso cardápio tem refeições, tira gosto, espetinhos, pizzas, sobremesas, bebidas e drinks.
 
 Veja o cardápio e peça pelo site:
 ${LINK_SITE}`
   }
 
-  return `${saudacao}! 🍔
+  return `${saudacao}!
 
-Temos *hambúrguer* sim! Mas estamos fechados no momento.
+Estamos fechados no momento, mas você pode ver o cardápio completo pelo site.
 
 Confira nosso cardápio:
 ${LINK_SITE}`
@@ -449,8 +458,10 @@ export async function processarMensagemRecebida(mensagem, numeroRemetente) {
       return await gerarRespostaPedido()
     case 'entrega':
       return gerarRespostaEntrega()
-    case 'hamburguer':
-      return gerarRespostaHamburguer(aberto)
+    case 'consulta_cardapio': {
+      const respostaCardapio = await responderConsultaCardapio(mensagem)
+      return respostaCardapio || gerarRespostaCardapio(aberto)
+    }
     default:
       return null
   }
